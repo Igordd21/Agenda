@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Minha Agenda</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d0c0a">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="claude:search" content="Agenda em formato de conversa, com visual preto e dourado. Por frases curtas se anota dinheiro recebido e gasto, se vê o saldo e se marcam datas, com link para o Google Agenda.">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0d0c0a;--card:#1a1814;--tx:#f3ecdc;--mu:#a89f8b;--au:#d4af62;color-scheme:dark;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+*{box-sizing:border-box}html,body{height:100%}body{margin:0;background:var(--bg);color:var(--tx);font:16px system-ui,sans-serif}
+main{max-width:480px;height:100%;margin:auto;display:flex;flex-direction:column}
+header{text-align:center;padding:12px;border-bottom:1px solid var(--au)}
+h1{margin:0;font:600 1.7rem 'Cormorant Garamond',Georgia,serif;color:var(--au);letter-spacing:.08em}
+#saldo{color:var(--mu);font-size:.9rem}
+#chat{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
+.m{max-width:85%;padding:11px 14px;border-radius:16px;white-space:pre-line;background:var(--card);border:1px solid #d4af6240;align-self:flex-start}
+.eu{align-self:flex-end;background:linear-gradient(135deg,#ecd390,#b98f3f);color:#17130a;border:0}
+a{color:var(--au);display:block;margin-top:6px}
+.barra{display:flex;gap:8px;padding:10px 12px}
+input,button{font:inherit;border-radius:24px;border:1px solid #d4af6266;padding:12px 16px}
+input{flex:1;min-width:0;background:var(--card);color:var(--tx)}
+button{background:var(--au);color:#17130a;font-weight:600}
+</style></head><body><main>
+<header><h1>Minha Agenda</h1><div id="saldo"></div></header>
+<div id="chat" aria-live="polite"></div>
+<div class="barra"><input id="msg" placeholder="Escreva aqui…" aria-label="Mensagem" enterkeyhint="send"><button id="ok">Enviar</button></div>
+</main><script>
+const $=id=>document.getElementById(id);
+let d={din:[],datas:[]},ultimo=null;
+try{d=JSON.parse(localStorage.getItem('agenda'))||d}catch(e){}
+const brl=c=>(c/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const br=q=>q.slice(0,10).split('-').reverse().join('/')+' às '+q.slice(11);
+const total=()=>d.din.reduce((a,x)=>a+x.c,0);
+const p=n=>String(n).padStart(2,'0');
+function salvar(){try{localStorage.setItem('agenda',JSON.stringify(d));return true}catch(e){return false}}
+const hojeISO=()=>{const h=new Date();return h.getFullYear()+'-'+p(h.getMonth()+1)+'-'+p(h.getDate())};
+d.din.forEach(x=>x.d=x.d||hojeISO());salvar();
+function planilha(passado){
+const h=new Date(),m=new Date(h.getFullYear(),h.getMonth()-(passado?1:0),1),mes=m.getFullYear()+'-'+p(m.getMonth()+1),nome=p(m.getMonth()+1)+'/'+m.getFullYear();
+const l=d.din.filter(x=>x.d.startsWith(mes));if(!l.length)return falar('Nada anotado em '+nome+'.');
+const num=c=>(c/100).toFixed(2).replace('.',',');
+const txt=t=>'"'+(/^[=+\-@]/.test(t)?"'":'')+t.replace(/"/g,'""')+'"';
+const ent=l.reduce((a,x)=>a+Math.max(x.c,0),0),sai=l.reduce((a,x)=>a+Math.min(x.c,0),0);
+const linhas=['Data;Descrição;Tipo;Valor',...l.map(x=>[x.d.split('-').reverse().join('/'),txt(x.t),x.c<0?'Gasto':'Recebido',num(x.c)].join(';')),'','Total recebido;;;'+num(ent),'Total gasto;;;'+num(sai),'Resultado do mês;;;'+num(ent+sai)];
+const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+linhas.join('\r\n')],{type:'text/csv'}));a.download='gastos-'+mes+'.csv';a.textContent='Baixar planilha';
+falar(nome+'\nRecebido: '+brl(ent)+'\nGasto: '+brl(-sai)+'\n'+l.map(x=>x.t+': '+brl(x.c)).join('\n')).append(a)}
+function topo(){$('saldo').textContent='Saldo: '+brl(total())}
+function falar(t,eu){const m=document.createElement('div');m.className='m'+(eu?' eu':'');m.textContent=t;$('chat').append(m);$('chat').scrollTop=1e9;return m}
+function link(x){const a=document.createElement('a'),q=x.q.replace(/[-:]/g,'')+'00';
+a.href='https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent(x.t)+'&dates='+q+'/'+q;
+a.target='_blank';a.rel='noopener';a.textContent='Salvar no Google Agenda';return a}
+function guardar(lista,x,texto){d[lista].push(x);ultimo=lista;const ok=salvar();topo();return falar(texto+(ok?'':'\nAtenção: não consegui salvar neste navegador.'))}
+function dinheiro(txt,sinal){
+const m=txt.match(/(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?/);
+if(!m)return falar('Qual foi o valor? Ex.: gastei 35 lanche');
+const c=Number(m[1].replace(/\./g,''))*100+Number((m[2]||'').padEnd(2,'0'));
+const t=txt.replace(m[0],'').replace(/^\s*(recebi|ganhei|gastei|paguei|tirei)/i,'').replace(/R\$|\breais\b/gi,'').replace(/^\s*(de|no|na|com|do|da)\s/i,'').trim()||(sinal>0?'Recebido':'Gasto');
+guardar('din',{t,c:c*sinal,d:hojeISO()},'Anotado: '+t+', '+brl(c*sinal)+'\nSaldo: '+brl(total()))}
+function data(txt){
+const h=new Date(),r=txt.match(/(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?|\bdia (\d{1,2})\b|\bhoje\b|amanh[ãa]/i);
+if(!r)return falar('Para qual dia? Ex.: marca dentista 10/01 14h');
+const hoje=new Date(h.getFullYear(),h.getMonth(),h.getDate());let x=new Date(hoje);
+if(r[1]){x=new Date(+r[3]||h.getFullYear(),r[2]-1,+r[1]);if(!r[3]&&x<hoje)x.setFullYear(x.getFullYear()+1);if(x.getDate()!=r[1]||x.getMonth()!=r[2]-1)return falar('Essa data não existe. Confere o dia?')}
+else if(r[4]){x.setDate(1);if(+r[4]<h.getDate())x.setMonth(x.getMonth()+1);const mes=x.getMonth();x.setDate(+r[4]);if(x.getMonth()!=mes||+r[4]<1)return falar('Esse dia não existe nesse mês.')}
+else if(/amanh/i.test(r[0]))x.setDate(x.getDate()+1);
+const hm=txt.match(/(\d{1,2})(?:h(\d{2})?|:(\d{2}))/i);
+const hr=hm?+hm[1]:9,mi=hm?+(hm[2]||hm[3]||0):0;
+if(hr>23||mi>59)return falar('Esse horário não existe.');
+const t=txt.replace(r[0],'').replace(hm?hm[0]:'','').replace(/^\s*(marca|marcar|agenda|agendar|anota)\s/i,'').replace(/\s(às|as|em|no|na)(?=\s|$)/gi,'').trim()||'Compromisso';
+const item={t,q:x.getFullYear()+'-'+p(x.getMonth()+1)+'-'+p(x.getDate())+'T'+p(hr)+':'+p(mi)};
+guardar('datas',item,'Marcado: '+t+'\n'+br(item.q)).append(link(item))}
+function enviar(){
+const txt=$('msg').value.trim();if(!txt)return;$('msg').value='';falar(txt,true);
+if(/^(recebi|ganhei)\b/i.test(txt))dinheiro(txt,1);
+else if(/^(gastei|paguei|tirei)\b/i.test(txt))dinheiro(txt,-1);
+else if(/^(marca|marcar|agenda|agendar|anota)\s/i.test(txt))data(txt);
+else if(/^planilha/i.test(txt))planilha(/passad/i.test(txt));
+else if(/^saldo/i.test(txt))falar('Saldo: '+brl(total())+'\n'+d.din.slice(-8).map(x=>x.t+': '+brl(x.c)).join('\n'));
+else if(/^datas/i.test(txt)){if(!d.datas.length)return falar('Nenhuma data marcada.');[...d.datas].sort((a,b)=>a.q.localeCompare(b.q)).forEach(x=>falar(x.t+'\n'+br(x.q)).append(link(x)))}
+else if(/^apagar/i.test(txt)){const l=ultimo||'din',x=d[l].pop();ultimo=l;if(!x)return falar('Não há nada para apagar.');salvar();topo();falar('Apaguei: '+x.t)}
+else falar('Não entendi. Tente começar com: recebi, gastei, marca, saldo, datas ou apagar.')}
+$('ok').onclick=enviar;$('msg').onkeydown=e=>{if(e.key==='Enter')enviar()};
+topo();falar('Olá! Escreva por exemplo:\nrecebi 200 salário\ngastei 35 lanche\nmarca dentista 10/01 14h\n\nOu envie: saldo, datas, planilha, planilha do mês passado, apagar (o último).');
+</script><script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})</script>
+</body></html>
